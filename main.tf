@@ -167,7 +167,7 @@ module "elb_k8s_elb" {
   instances           = module.talos_control_plane_nodes.*.id
 }
 
-# Create IAM policies for the control plane if CCM is enabled
+# Create the IAM policy for the control plane if CCM is enabled
 # https://cloud-provider-aws.sigs.k8s.io/prerequisites/
 resource "aws_iam_policy" "control_plane_ccm_policy" {
   count = var.ccm ? 1 : 0
@@ -250,7 +250,7 @@ resource "aws_iam_policy" "control_plane_ccm_policy" {
   )
 }
 
-# Create IAM policies for the worker(s) nodes if CCM is enabled
+# Create the IAM policy for the worker(s) nodes if CCM is enabled
 # https://cloud-provider-aws.sigs.k8s.io/prerequisites/
 resource "aws_iam_policy" "worker_ccm_policy" {
   count = var.ccm ? 1 : 0
@@ -279,6 +279,63 @@ resource "aws_iam_policy" "worker_ccm_policy" {
           Resource = "*"
         }
       ]
+  })
+}
+
+# Create the IAM policy for the nodes to allow them to access EFS
+resource "aws_iam_policy" "efs_access_policy" {
+  name        = "${local.cluster_name_safe}-efs-access-policy"
+  path        = "/"
+  description = "IAM policy for the nodes to allow them to access EFS"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "elasticfilesystem:DescribeAccessPoints",
+          "elasticfilesystem:DescribeFileSystems",
+          "elasticfilesystem:DescribeMountTargets",
+          "ec2:DescribeAvailabilityZones",
+        ]
+        Resource = "*"
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "elasticfilesystem:CreateAccessPoint",
+        ]
+        Resource = "*"
+        Condition = {
+          StringLike = {
+            "aws:RequestTag/efs.csi.aws.com/cluster" = "true"
+          }
+        }
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "elasticfilesystem:TagResource",
+        ]
+        Resource = "*"
+        Condition = {
+          StringLike = {
+            "aws:ResourceTag/efs.csi.aws.com/cluster" = "true"
+          }
+        }
+      },
+      {
+        Effect = "Allow"
+        Action = "elasticfilesystem:DeleteAccessPoint"
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "aws:ResourceTag/efs.csi.aws.com/cluster" = "true"
+          }
+        }
+      },
+    ]
   })
 }
 
@@ -327,11 +384,16 @@ module "talos_worker_group" {
   instance_type               = each.value.instance_type
   subnet_id                   = element(module.vpc.public_subnets, tonumber(trimprefix(each.key, "${each.value.name}.")))
   iam_role_use_name_prefix    = false
-  create_iam_instance_profile = var.ccm ? true : false
+  create_iam_instance_profile = true
   associate_public_ip_address = true
-  iam_role_policies = var.ccm ? {
-    "${local.cluster_name_safe}-worker-ccm-policy" : aws_iam_policy.worker_ccm_policy[0].arn,
-  } : {}
+  iam_role_policies = merge(
+    var.ccm ? {
+      "${local.cluster_name_safe}-worker-ccm-policy" : aws_iam_policy.worker_ccm_policy[0].arn,
+    } : {},
+    {
+      "${local.cluster_name_safe}-efs-access-policy" : aws_iam_policy.efs_access_policy.arn,
+    }
+  )
   tags = merge(each.value.tags, var.extra_tags, local.cluster_required_tags)
 
   metadata_options = {

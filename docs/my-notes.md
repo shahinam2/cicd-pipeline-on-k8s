@@ -94,4 +94,22 @@ helm repo add jenkinsci https://charts.jenkins.io
 helm repo update
 ```
 
+# --------------------------------------------------
+
+### How to delete the cluster:
+Terraform is bumping into requester-managed ENIs created by AWS for your load balancers. Those ENIs can’t be detached by you (or Terraform) — only the AWS service that owns them can. When you delete the LB in the console, AWS deletes its own ENIs, so it works. When Terraform tries to “clean up” by detaching ENIs first, AWS returns AuthFailure and the destroy gets stuck; then subnets/IGW fail with DependencyViolation because the LBs/EIPs still exist.
+
+What to do (order matters)
+Remove the K8s objects that create LBs first
+Uninstall ingress-nginx (Helm) so its Service type=LoadBalancer gets deleted and the cloud controller tears down the LB + ENIs.
+```bash
+helm uninstall ingress-nginx -n ingress-nginx
+kubectl get svc -A | grep LoadBalancer   # wait until none remain
+```
+
+As there is a health check, we can't successfully terraform destroy the cluster. 
+So to delete the cluster, run:
+```bash
+terraform destroy -var 'enable_cluster_health=false' --auto-approve
+```
 

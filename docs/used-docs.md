@@ -5,3 +5,7 @@ Terraform:
 talos provider: https://registry.terraform.io/providers/siderolabs/talos/latest/docs
 helm provider: https://registry.terraform.io/providers/hashicorp/helm/latest/docs
 
+EFS access for worker nodes:
+The repo: https://github.com/kubernetes-sigs/aws-efs-csi-driver/tree/master
+The iam policy example:https://github.com/kubernetes-sigs/aws-efs-csi-driver/blob/master/docs/iam-policy-example.json
+
